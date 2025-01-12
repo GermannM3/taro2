@@ -1,0 +1,8 @@
+aiogram
+#pyTelegramBotAPI
+#telebot
+#torch
+#transformers
+requests
+#pillow
+flask
