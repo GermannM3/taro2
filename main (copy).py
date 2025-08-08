@@ -4,6 +4,9 @@ import asyncio
 from aiogram.filters import Command
 import random
 import threading
+import time
+import sys
+import os
 
 
 # Токен бота, который нужно получить у BotFather
@@ -595,11 +598,28 @@ tarot_cards = {
 }
 
 async def bot_runner():
-    await dp.start_polling(bot, skip_updates=True)
+    """Функция для запуска бота с обработкой ошибок"""
+    while True:
+        try:
+            logging.info("Запуск бота...")
+            await dp.start_polling(bot, skip_updates=True)
+        except Exception as e:
+            logging.error(f"Ошибка в работе бота: {e}")
+            logging.info("Попытка перезапуска через 5 секунд...")
+            await asyncio.sleep(5)
+        except KeyboardInterrupt:
+            logging.info("Бот остановлен пользователем")
+            break
 
 def keep_alive():
     from keep_alive import keep_alive as bg_keep_alive
     bg_keep_alive()
+
+def restart_bot():
+    """Функция для полного перезапуска программы"""
+    logging.info("Выполняется полный перезапуск...")
+    python = sys.executable
+    os.execl(python, python, *sys.argv)
 
 # Запуск веб-сервера в отдельном потоке
 threading.Thread(target=keep_alive).start()
@@ -607,6 +627,22 @@ threading.Thread(target=keep_alive).start()
 # Полный список карт
 all_tarot_cards = list(tarot_cards.keys())
 
-# Основной запуск бота
+# Основной запуск бота с автоматическим перезапуском
 if __name__ == '__main__':
-    asyncio.run(dp.start_polling(bot, skip_updates=True))
+    max_restarts = 10
+    restart_count = 0
+    
+    while restart_count < max_restarts:
+        try:
+            logging.info(f"Запуск бота (попытка {restart_count + 1})")
+            asyncio.run(bot_runner())
+            break
+        except Exception as e:
+            restart_count += 1
+            logging.error(f"Критическая ошибка: {e}")
+            if restart_count < max_restarts:
+                logging.info(f"Перезапуск через 10 секунд... (попытка {restart_count + 1}/{max_restarts})")
+                time.sleep(10)
+            else:
+                logging.error("Достигнуто максимальное количество перезапусков")
+                sys.exit(1)
