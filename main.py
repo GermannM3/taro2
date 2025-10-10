@@ -1,17 +1,25 @@
 import logging
 from aiogram import Bot, Dispatcher, types
-import asyncio
 from aiogram.filters import Command
+from aiogram.types import Message
+import asyncio
 import random
 import threading
 import time
 import sys
 import os
-
+import re
+from collections import defaultdict
+from datetime import datetime, timedelta
+from mistralai import Mistral
 
 API_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 if not API_TOKEN:
     raise ValueError("TELEGRAM_BOT_TOKEN environment variable is not set")
+
+MISTRAL_API_KEY = os.getenv('MISTRAL_API_KEY')
+if not MISTRAL_API_KEY:
+    logging.warning("MISTRAL_API_KEY not set - AI chat will not work")
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
@@ -19,6 +27,33 @@ logging.basicConfig(level=logging.INFO)
 # Инициализация бота и диспетчера
 bot = Bot(token=API_TOKEN)
 dp = Dispatcher()
+
+# Инициализация Mistral AI
+mistral_client = Mistral(api_key=MISTRAL_API_KEY) if MISTRAL_API_KEY else None
+
+# Хранилище контекста разговоров: {user_id: {"messages": [...], "last_reading": "...", "last_activity": datetime}}
+def create_user_context():
+    return {"messages": [], "last_reading": None, "last_activity": datetime.now()}
+
+user_contexts = defaultdict(create_user_context)
+
+# Системный промпт для таролога Кенга
+TAROT_SYSTEM_PROMPT = """Ты - Кенга, опытный таролог с глубоким пониманием карт Таро. 
+
+Твои качества:
+- Ты мудрая, чуткая и внимательная к деталям
+- Ты помогаешь людям понять значение карт в контексте их жизни
+- Ты не предсказываешь будущее напрямую, а помогаешь увидеть возможности и варианты
+- Ты общаешься на русском языке, используя понятные метафоры
+- Ты всегда учитываешь контекст предыдущего расклада, если он был
+
+Твой стиль общения:
+- Теплый и поддерживающий
+- Философский, но понятный
+- Краткий, но содержательный (2-4 предложения обычно достаточно)
+- Избегай излишней мистики, будь практичной
+
+Помни: ты здесь, чтобы помочь людям лучше понять себя через призму Таро."""
 
 # Функция получения расклада Таро с случайным выбором перевёрнутых и прямых карт
 def get_tarot_reading(num_cards):
@@ -36,12 +71,17 @@ def get_tarot_reading(num_cards):
 @dp.message(Command("start"))
 async def send_welcome(message: types.Message):
     await message.reply(
-        "Добро пожаловать в бот Таро Используйте следующие команды для получения расклада:\n"
+        "🔮 Добро пожаловать в бот Таро! 🔮\n\n"
+        "📚 **Доступные расклады:**\n"
         "/1card - Одна карта: для быстрого совета\n"
         "/3card - Три карты: прошлое, настоящее, будущее\n"
         "/5card - Пять карт: для анализа ситуации\n"
         "/celtic - Кельтский крест (10 карт): подробный расклад\n"
-        "/pull x - Произвольное число карт (1-15): ваш выбор"
+        "/pull x - Произвольное число карт (1-15): ваш выбор\n\n"
+        "🤖 **AI-Таролог Кенга:**\n"
+        "После расклада можете обратиться ко мне! Просто упомяните 'Кенга' или 'Kenga' в сообщении, "
+        "и я помогу интерпретировать карты в контексте вашей ситуации.\n\n"
+        "💡 Работает как в личных, так и в групповых чатах!"
     )
 
 @dp.message(Command("1card"))
@@ -52,6 +92,11 @@ async def one_card_reading(message: types.Message):
     reading = f"Вот ваша карта:\n- **{card}** ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}\n"
     summary = f"Эта карта указывает на {meaning}. Она может символизировать текущую ситуацию, эмоциональное состояние или совет для вас.\n"
     reading += "\n\n**Общее резюме:**\n" + summary
+    
+    # Сохраняем расклад в контекст для AI
+    if message.from_user:
+        save_reading_to_context(message.from_user.id, reading)
+    
     await message.reply(reading)
 
 @dp.message(Command("3card"))
@@ -80,6 +125,10 @@ async def three_card_reading(message: types.Message):
         summary += "В будущем ожидается развитие эмоциональной зрелости и сострадания, что может помочь вам справиться с текущими проблемами.\n"
 
     reading += "\n\n**Общее резюме:**\n" + summary
+    
+    # Сохраняем расклад в контекст для AI
+    if message.from_user:
+        save_reading_to_context(message.from_user.id, reading)
 
     await message.reply(reading)
 
@@ -138,6 +187,10 @@ async def five_card_reading(message: types.Message):
         summary += "Не удалось определить результат.\n"
 
     reading += "\n\n**Общее резюме:**\n" + summary
+    
+    # Сохраняем расклад в контекст для AI
+    if message.from_user:
+        save_reading_to_context(message.from_user.id, reading)
 
     await message.reply(reading)
 
@@ -240,6 +293,10 @@ async def celtic_cross_reading(message: types.Message):
         summary += "Не удалось определить результат.\n"
 
     reading += "\n\n**Общее резюме:**\n" + summary
+    
+    # Сохраняем расклад в контекст для AI
+    if message.from_user:
+        save_reading_to_context(message.from_user.id, reading)
 
     await message.reply(reading)
 
@@ -271,6 +328,10 @@ async def custom_reading(message: types.Message):
                 summary += "Ситуация может привести к конфликтам или соревнованиям, но важно сохранять баланс и не допускать чрезмерного напряжения.\n"
 
         reading += "\n\n**Общее резюме:**\n" + summary
+        
+        # Сохраняем расклад в контекст для AI
+        if message.from_user:
+            save_reading_to_context(message.from_user.id, reading)
 
         await message.reply(reading)
     except (IndexError, ValueError):
@@ -600,6 +661,129 @@ tarot_cards = {
     }
 }
 
+# Полный список карт
+all_tarot_cards = list(tarot_cards.keys())
+
+# Функция очистки старых контекстов (старше 1 часа неактивности)
+async def cleanup_old_contexts():
+    """Очищает контексты пользователей, неактивных более 1 часа"""
+    while True:
+        try:
+            current_time = datetime.now()
+            users_to_remove = []
+            
+            for user_id, context in user_contexts.items():
+                if current_time - context["last_activity"] > timedelta(hours=1):
+                    users_to_remove.append(user_id)
+            
+            for user_id in users_to_remove:
+                del user_contexts[user_id]
+                logging.info(f"Очищен контекст пользователя {user_id}")
+            
+            await asyncio.sleep(600)  # Проверка каждые 10 минут
+        except Exception as e:
+            logging.error(f"Ошибка при очистке контекстов: {e}")
+            await asyncio.sleep(600)
+
+# Функция проверки упоминания "Кенга" (кириллица и латиница, любой регистр)
+def is_kenga_mentioned(text: str) -> bool:
+    """Проверяет, упоминается ли Кенга в тексте"""
+    if not text:
+        return False
+    
+    # Паттерны для поиска: Кенга, кенга, КЕНГА, Kenga, kenga, KENGA и т.д.
+    patterns = [
+        r'\bкенг[аы]?\b',  # Кенга, кенг, кенгы
+        r'\bkenga?\b',     # Kenga, keng
+    ]
+    
+    text_lower = text.lower()
+    for pattern in patterns:
+        if re.search(pattern, text_lower):
+            return True
+    return False
+
+# Функция сохранения расклада в контекст
+def save_reading_to_context(user_id: int, reading: str):
+    """Сохраняет результат расклада в контекст пользователя"""
+    user_contexts[user_id]["last_reading"] = reading
+    user_contexts[user_id]["last_activity"] = datetime.now()
+
+# Функция общения с AI
+async def chat_with_ai(user_id: int, user_message: str, username: str | None = None) -> str:
+    """Общение с Mistral AI в роли таролога Кенга"""
+    if not mistral_client:
+        return "Извините, AI-помощник временно недоступен."
+    
+    try:
+        context = user_contexts[user_id]
+        context["last_activity"] = datetime.now()
+        
+        # Формируем сообщения для AI
+        messages = [{"role": "system", "content": TAROT_SYSTEM_PROMPT}]
+        
+        # Добавляем контекст последнего расклада, если есть
+        if context["last_reading"]:
+            messages.append({
+                "role": "system", 
+                "content": f"Последний расклад пользователя:\n{context['last_reading']}"
+            })
+        
+        # Добавляем историю сообщений (последние 10)
+        messages.extend(context["messages"][-10:])
+        
+        # Добавляем текущее сообщение
+        messages.append({"role": "user", "content": user_message})
+        
+        # Запрос к Mistral AI
+        response = mistral_client.chat.complete(
+            model="mistral-small-latest",
+            messages=messages,
+            temperature=0.7,
+            max_tokens=300
+        )
+        
+        ai_response = response.choices[0].message.content
+        
+        # Сохраняем в историю
+        context["messages"].append({"role": "user", "content": user_message})
+        context["messages"].append({"role": "assistant", "content": ai_response})
+        
+        # Ограничиваем размер истории (последние 20 сообщений)
+        if len(context["messages"]) > 20:
+            context["messages"] = context["messages"][-20:]
+        
+        return ai_response
+        
+    except Exception as e:
+        logging.error(f"Ошибка при общении с AI: {e}")
+        return "Извините, произошла ошибка. Попробуйте позже."
+
+# Обработчик сообщений с упоминанием Кенга
+@dp.message()
+async def handle_kenga_mention(message: Message):
+    """Обрабатывает сообщения с упоминанием Кенга"""
+    # Проверяем наличие текста и упоминания
+    if not message.text or not message.from_user:
+        return
+    
+    if not is_kenga_mentioned(message.text):
+        return
+    
+    # Определяем user_id (в группах используем from_user.id)
+    user_id = message.from_user.id
+    username = message.from_user.username or message.from_user.first_name or "Пользователь"
+    
+    # Логируем
+    chat_type = "группе" if message.chat.type in ["group", "supergroup"] else "личном чате"
+    logging.info(f"Кенга упомянута в {chat_type} пользователем {username} (ID: {user_id})")
+    
+    # Получаем ответ от AI
+    ai_response = await chat_with_ai(user_id, message.text, username)
+    
+    # Отправляем ответ
+    await message.reply(ai_response)
+
 def keep_alive():
     from keep_alive import keep_alive as bg_keep_alive
     bg_keep_alive()
@@ -612,6 +796,9 @@ all_tarot_cards = list(tarot_cards.keys())
 
 async def bot_runner():
     """Функция для запуска бота с обработкой ошибок"""
+    # Запускаем фоновую задачу очистки контекстов
+    asyncio.create_task(cleanup_old_contexts())
+    
     while True:
         try:
             logging.info("Запуск бота...")
