@@ -9,8 +9,9 @@ import sys
 import os
 
 
-# Токен бота, который нужно получить у BotFather
-API_TOKEN = '7713830543:AAFxm8wKNgwj4B0ZgAP0AArTNxGw0CXcwjw'
+API_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
+if not API_TOKEN:
+    raise ValueError("TELEGRAM_BOT_TOKEN environment variable is not set")
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
@@ -99,7 +100,7 @@ async def five_card_reading(message: types.Message):
     if "Ситуация" in detailed_reading:
         situation = detailed_reading["Ситуация"]
         if "Отказ от логики" in situation or "Эмоциональность" in situation:
-            summary += "В настоящий момент вы сталкиваетесь с эмоциональными挑ленджами, которые могут затруднить принятие логических решений.\n"
+            summary += "В настоящий момент вы сталкиваетесь с эмоциональными вызовами, которые могут затруднить принятие логических решений.\n"
     else:
         print("Ключ 'Ситуация' не найден в словаре.")
         summary += "Не удалось определить текущую ситуацию.\n"
@@ -110,7 +111,7 @@ async def five_card_reading(message: types.Message):
             summary += "В прошлом у вас были моменты, когда вы отказывались от перемен, что сейчас может влиять на вашу ситуацию.\n"
     else:
         print("Ключ 'Челлендж' не найден в словаре.")
-        summary += "Не удалось определить текущие挑ленджи.\n"
+        summary += "Не удалось определить текущие вызовы.\n"
 
     if "Прошлое" in detailed_reading:
         past = detailed_reading["Прошлое"]
@@ -161,7 +162,7 @@ async def celtic_cross_reading(message: types.Message):
     if "Ситуация" in detailed_reading:
         situation = detailed_reading["Ситуация"]
         if "Отказ от логики" in situation or "Эмоциональность" in situation:
-            summary += "В настоящий момент вы сталкиваетесь с эмоциональными挑ленджами, которые могут затруднить принятие логических решений.\n"
+            summary += "В настоящий момент вы сталкиваетесь с эмоциональными вызовами, которые могут затруднить принятие логических решений.\n"
     else:
         print("Ключ 'Ситуация' не найден в словаре.")
         summary += "Не удалось определить текущую ситуацию.\n"
@@ -172,7 +173,7 @@ async def celtic_cross_reading(message: types.Message):
             summary += "В прошлом у вас были моменты, когда вы отказывались от традиций или верований, что сейчас может влиять на вашу ситуацию.\n"
     else:
         print("Ключ 'Челлендж' не найден в словаре.")
-        summary += "Не удалось определить текущие挑ленджи.\n"
+        summary += "Не удалось определить текущие вызовы.\n"
 
     if "Прошлое" in detailed_reading:
         past = detailed_reading["Прошлое"]
@@ -245,6 +246,8 @@ async def celtic_cross_reading(message: types.Message):
 @dp.message(Command("pull"))
 async def custom_reading(message: types.Message):
     try:
+        if not message.text or len(message.text.split()) < 2:
+            raise ValueError("Не указано количество карт")
         num_cards = int(message.text.split()[1])
         if not (1 <= num_cards <= 15):
             raise ValueError("Введите число карт от 1 до 15.")
@@ -596,9 +599,6 @@ tarot_cards = {
         'inverted': 'Отказ от лидерства, нестабильность.'
     }
 }
-
-async def bot_runner():
-    await dp.start_polling(bot, skip_updates=True)
 
 def keep_alive():
     from keep_alive import keep_alive as bg_keep_alive
