@@ -31,9 +31,9 @@ dp = Dispatcher()
 # Инициализация Mistral AI
 mistral_client = Mistral(api_key=MISTRAL_API_KEY) if MISTRAL_API_KEY else None
 
-# Хранилище контекста разговоров: {user_id: {"messages": [...], "last_reading": "...", "last_activity": datetime}}
+# Хранилище контекста разговоров: {user_id: {"messages": [...], "last_reading": "...", "last_activity": datetime, "in_dialog": bool}}
 def create_user_context():
-    return {"messages": [], "last_reading": None, "last_activity": datetime.now()}
+    return {"messages": [], "last_reading": None, "last_activity": datetime.now(), "in_dialog": False}
 
 user_contexts = defaultdict(create_user_context)
 
@@ -79,8 +79,11 @@ async def send_welcome(message: types.Message):
         "/celtic - Кельтский крест (10 карт): подробный расклад\n"
         "/pull x - Произвольное число карт (1-15): ваш выбор\n\n"
         "🤖 **AI-Таролог Кенга:**\n"
-        "После расклада можете обратиться ко мне! Просто упомяните 'Кенга' или 'Kenga' в сообщении, "
-        "и я помогу интерпретировать карты в контексте вашей ситуации.\n\n"
+        "После расклада упомяните 'Кенга' или 'Kenga' в сообщении, чтобы начать диалог. "
+        "Я помогу интерпретировать карты и отвечу на ваши вопросы.\n"
+        "• После первого упоминания можете просто писать мне - диалог продолжится\n"
+        "• /stop - завершить диалог\n"
+        "• Диалог автоматически завершается через 1 час неактивности\n\n"
         "💡 Работает как в личных, так и в групповых чатах!"
     )
 
@@ -532,7 +535,7 @@ tarot_cards = {
         'inverted': 'Отказ от энергии, лень.'
     },
     'Рыцарь Жезлов': {
-        'upright': 'Действие,冒险, скорость.',
+        'upright': 'Действие, приключение, скорость.',
         'inverted': 'Отказ от действия, медлительность.'
     },
     'Королева Жезлов': {
@@ -617,7 +620,7 @@ tarot_cards = {
     },
     'Четыре Пентаклей': {
         'upright': 'Материальная стабильность, скупость, безопасность.',
-        'inverted': 'Отказ от стабильности,Generosity.'
+        'inverted': 'Отказ от стабильности, щедрость.'
     },
     'Пять Пентаклей': {
         'upright': 'Недостаток, нужда, изоляция.',
@@ -675,6 +678,10 @@ async def cleanup_old_contexts():
             for user_id, context in user_contexts.items():
                 if current_time - context["last_activity"] > timedelta(hours=1):
                     users_to_remove.append(user_id)
+                    # Автоматически завершаем диалог при очистке
+                    if context["in_dialog"]:
+                        context["in_dialog"] = False
+                        logging.info(f"Диалог с пользователем {user_id} завершен автоматически")
             
             for user_id in users_to_remove:
                 del user_contexts[user_id]
@@ -759,24 +766,46 @@ async def chat_with_ai(user_id: int, user_message: str, username: str | None = N
         logging.error(f"Ошибка при общении с AI: {e}")
         return "Извините, произошла ошибка. Попробуйте позже."
 
-# Обработчик сообщений с упоминанием Кенга
+# Обработчик команды выхода из диалога
+@dp.message(Command("stop"))
+async def stop_dialog(message: Message):
+    """Завершает диалог с Кенга"""
+    if message.from_user:
+        user_id = message.from_user.id
+        if user_contexts[user_id]["in_dialog"]:
+            user_contexts[user_id]["in_dialog"] = False
+            await message.reply("Диалог завершен. Если захотите снова поговорить, просто упомяните меня!")
+        else:
+            await message.reply("Мы и так не в диалоге. Упомяните 'Кенга' чтобы начать!")
+
+# Обработчик сообщений с упоминанием Кенга и диалогов
 @dp.message()
 async def handle_kenga_mention(message: Message):
-    """Обрабатывает сообщения с упоминанием Кенга"""
-    # Проверяем наличие текста и упоминания
+    """Обрабатывает сообщения с упоминанием Кенга или продолжает диалог"""
+    # Проверяем наличие текста и пользователя
     if not message.text or not message.from_user:
         return
     
-    if not is_kenga_mentioned(message.text):
+    # Игнорируем команды (кроме /stop которая уже обработана)
+    if message.text.startswith('/'):
         return
     
-    # Определяем user_id (в группах используем from_user.id)
+    # Определяем user_id
     user_id = message.from_user.id
     username = message.from_user.username or message.from_user.first_name or "Пользователь"
+    context = user_contexts[user_id]
     
-    # Логируем
-    chat_type = "группе" if message.chat.type in ["group", "supergroup"] else "личном чате"
-    logging.info(f"Кенга упомянута в {chat_type} пользователем {username} (ID: {user_id})")
+    # Проверяем: упомянута ли Кенга или уже идет диалог
+    kenga_mentioned = is_kenga_mentioned(message.text)
+    
+    if kenga_mentioned:
+        # Начинаем диалог
+        context["in_dialog"] = True
+        chat_type = "группе" if message.chat.type in ["group", "supergroup"] else "личном чате"
+        logging.info(f"Кенга упомянута в {chat_type} пользователем {username} (ID: {user_id})")
+    elif not context["in_dialog"]:
+        # Кенга не упомянута и диалог не активен - игнорируем
+        return
     
     # Получаем ответ от AI
     ai_response = await chat_with_ai(user_id, message.text, username)

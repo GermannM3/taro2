@@ -12,13 +12,21 @@ This is a Telegram bot for Tarot readings in Russian, built with the aiogram fra
 - **Deployment**: Configured for VM deployment with proper workflow setup
 - **Cleanup**: Removed duplicate files and ensured proper project structure
 
-### Phase 2: AI Integration (Latest)
+### Phase 2: AI Integration (Latest - October 10, 2025)
 - **Mistral AI Integration**: Added intelligent AI tarot reader "Кенга" powered by Mistral AI
 - **Conversational Memory**: Implemented per-user context storage with automatic cleanup after 1 hour of inactivity
 - **Smart Mention Detection**: Bot responds when "Кенга" or "Kenga" is mentioned (any case, Cyrillic/Latin)
 - **Context-Aware Responses**: AI remembers the last tarot reading and provides relevant interpretations
 - **Group Chat Support**: Works in both private and group chats with individual user contexts
 - **Memory Management**: Automatic context cleanup every 10 minutes to prevent disk overflow
+
+### Phase 3: Dialog System & Card Fixes (Latest - October 10, 2025)
+- **True Dialogue Mode**: After first mention of "Кенга", bot enters dialogue mode and responds to ALL messages
+- **No Repeated Mentions**: Users can continue chatting without saying "Кенга" every time
+- **/stop Command**: Users can end dialogue explicitly with /stop command
+- **Auto-termination**: Dialogue automatically ends after 1 hour of inactivity
+- **Fixed Tarot Cards**: Corrected Chinese characters (冒险→приключение) and English text (Generosity→щедрость)
+- **Updated Welcome Message**: Added clear instructions for dialogue system usage
 
 # User Preferences
 
@@ -72,6 +80,8 @@ The requirements.txt includes several commented-out libraries that indicate pote
 ## AI Tarot Reader Features
 - **Name**: Кенга (Kenga) - AI Tarot Expert
 - **Activation**: Mention "Кенга" or "Kenga" in any message (case-insensitive)
+- **Dialogue Mode**: After first mention, bot responds to all subsequent messages without needing to mention "Кенга" again
+- **Exit Dialogue**: Use /stop command or wait 1 hour for auto-termination
 - **Personality**: Wise, empathetic tarot reader with practical approach
 - **Memory**: Stores last reading and conversation history per user (up to 20 messages)
 - **Context Retention**: 1 hour of inactivity before context is cleared
