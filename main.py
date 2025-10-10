@@ -729,8 +729,8 @@ async def chat_with_ai(user_id: int, user_message: str, username: str | None = N
                 "content": f"Последний расклад пользователя:\n{context['last_reading']}"
             })
         
-        # Добавляем историю сообщений (последние 10)
-        messages.extend(context["messages"][-10:])
+        # Добавляем историю сообщений (последние 20)
+        messages.extend(context["messages"][-20:])
         
         # Добавляем текущее сообщение
         messages.append({"role": "user", "content": user_message})

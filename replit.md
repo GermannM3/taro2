@@ -3,12 +3,22 @@
 This is a Telegram bot for Tarot readings in Russian, built with the aiogram framework. The bot provides various Tarot spreads including single-card readings, three-card spreads, five-card spreads, Celtic Cross (10 cards), and custom readings with 1-15 cards. The project includes a Flask-based keep-alive server running on port 5000 to maintain uptime.
 
 ## Recent Updates (October 10, 2025)
+
+### Phase 1: Core Improvements
 - **Security Enhancement**: Moved API token from hardcoded value to environment variable (TELEGRAM_BOT_TOKEN)
 - **Code Quality**: Fixed all LSP errors including duplicate function declarations and type checking issues
 - **Localization**: Corrected Chinese characters to proper Russian text in card interpretations
 - **Configuration**: Updated keep_alive.py to use port 5000, added dependencies to pyproject.toml
 - **Deployment**: Configured for VM deployment with proper workflow setup
 - **Cleanup**: Removed duplicate files and ensured proper project structure
+
+### Phase 2: AI Integration (Latest)
+- **Mistral AI Integration**: Added intelligent AI tarot reader "Кенга" powered by Mistral AI
+- **Conversational Memory**: Implemented per-user context storage with automatic cleanup after 1 hour of inactivity
+- **Smart Mention Detection**: Bot responds when "Кенга" or "Kenga" is mentioned (any case, Cyrillic/Latin)
+- **Context-Aware Responses**: AI remembers the last tarot reading and provides relevant interpretations
+- **Group Chat Support**: Works in both private and group chats with individual user contexts
+- **Memory Management**: Automatic context cleanup every 10 minutes to prevent disk overflow
 
 # User Preferences
 
@@ -46,6 +56,7 @@ The requirements.txt includes several commented-out libraries that indicate pote
 - **aiogram**: Telegram Bot API framework for bot functionality
 - **Flask**: Lightweight web framework for keep-alive server
 - **requests**: HTTP library for making external API calls
+- **mistralai**: Mistral AI Python SDK for intelligent tarot interpretations
 
 ## Infrastructure
 - **Deployment**: Designed for cloud platforms requiring periodic HTTP pings (e.g., Replit, Heroku free tier)
@@ -53,5 +64,15 @@ The requirements.txt includes several commented-out libraries that indicate pote
 
 ## Telegram Integration
 - **Platform**: Telegram Bot API
-- **Authentication**: Requires bot token (not present in repository, likely stored as environment variable)
-- **Communication**: Webhook or long-polling mode (implementation not visible in provided files)
+- **Authentication**: TELEGRAM_BOT_TOKEN stored in environment variables
+- **Communication**: Long-polling mode with asyncio
+- **AI Features**: MISTRAL_API_KEY for AI-powered tarot interpretations
+
+## AI Tarot Reader Features
+- **Name**: Кенга (Kenga) - AI Tarot Expert
+- **Activation**: Mention "Кенга" or "Kenga" in any message (case-insensitive)
+- **Personality**: Wise, empathetic tarot reader with practical approach
+- **Memory**: Stores last reading and conversation history per user (up to 20 messages)
+- **Context Retention**: 1 hour of inactivity before context is cleared
+- **Model**: Mistral Small (cost-effective, fast responses)
+- **Response Style**: 2-4 sentences, warm and philosophical but practical
