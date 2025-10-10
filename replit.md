@@ -59,8 +59,9 @@ The requirements.txt includes several commented-out libraries that indicate pote
 - **mistralai**: Mistral AI Python SDK for intelligent tarot interpretations
 
 ## Infrastructure
-- **Deployment**: Designed for cloud platforms requiring periodic HTTP pings (e.g., Replit, Heroku free tier)
-- **Port Configuration**: Flask server bound to 0.0.0.0:5000 for external accessibility
+- **Deployment**: Configured for Replit Reserved VM deployment (continuous polling bot with background tasks)
+- **Port Configuration**: Flask server on port 5000 for keep-alive monitoring
+- **Deployment Type**: Reserved VM (not Autoscale) - supports polling mode and background cleanup tasks
 
 ## Telegram Integration
 - **Platform**: Telegram Bot API
