@@ -12,6 +12,11 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from mistralai import Mistral
+from dotenv import load_dotenv
+from moon_phases import MoonPhases
+
+# Загружаем переменные окружения из .env файла
+load_dotenv()
 
 API_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 if not API_TOKEN:
@@ -70,14 +75,19 @@ def get_tarot_reading(num_cards):
 # Приветственное сообщение
 @dp.message(Command("start"))
 async def send_welcome(message: types.Message):
+    moon_info = MoonPhases.calculate_moon_phase()
+    moon_text = f"\n\n🌙 **Текущая фаза Луны:**\n{moon_info['name']} - {moon_info['russian_name']}"
+
     await message.reply(
-        "🔮 Добро пожаловать в бот Таро! 🔮\n\n"
+        "🔮 Добро пожаловать в бот Таро! 🔮" + moon_text + "\n\n"
         "📚 **Доступные расклады:**\n"
         "/1card - Одна карта: для быстрого совета\n"
         "/3card - Три карты: прошлое, настоящее, будущее\n"
         "/5card - Пять карт: для анализа ситуации\n"
         "/celtic - Кельтский крест (10 карт): подробный расклад\n"
         "/pull x - Произвольное число карт (1-15): ваш выбор\n\n"
+        "🌙 **Лунная мудрость:**\n"
+        "/moon - Узнать текущую фазу Луны и её влияние\n\n"
         "🤖 **AI-Таролог Кенга:**\n"
         "После расклада упомяните 'Кенга' или 'Kenga' в сообщении, чтобы начать диалог. "
         "Я помогу интерпретировать карты и отвечу на ваши вопросы.\n"
@@ -87,19 +97,48 @@ async def send_welcome(message: types.Message):
         "💡 Работает как в личных, так и в групповых чатах!"
     )
 
+@dp.message(Command("moon"))
+async def moon_phase_info(message: types.Message):
+    """Показывает информацию о текущей фазе Луны"""
+    try:
+        moon_info = MoonPhases.calculate_moon_phase()
+        moon_text = MoonPhases.format_moon_info(moon_info)
+
+        # Получаем аффирмации для текущей фазы
+        affirmations = MoonPhases.get_moon_affirmations(moon_info['phase_key'])
+
+        response = f"{moon_text}\n\n✨ **Аффирмации для этой фазы:**\n"
+        for i, affirmation in enumerate(affirmations, 1):
+            response += f"{i}. {affirmation}\n"
+
+        response += "\n💫 *Используйте эти аффирмации в медитации для гармонии с лунным циклом*"
+
+        await message.reply(response)
+
+    except Exception as e:
+        logging.error(f"Ошибка при получении информации о фазе Луны: {e}")
+        await message.reply("🌙 Извините, не удалось получить информацию о фазе Луны. Попробуйте позже.")
+
 @dp.message(Command("1card"))
 async def one_card_reading(message: types.Message):
     card = random.choice(all_tarot_cards)
     orientation = random.choice(['upright', 'inverted'])
     meaning = tarot_cards[card][orientation]
+
+    # Получаем информацию о лунной фазе
+    moon_info = MoonPhases.calculate_moon_phase()
+    moon_modifier = MoonPhases.get_tarot_modifier(moon_info['phase_key'], orientation)
+
     reading = f"Вот ваша карта:\n- **{card}** ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}\n"
+    reading += f"\n🌙 **Лунное влияние ({moon_info['name']}):** {moon_modifier}\n"
+
     summary = f"Эта карта указывает на {meaning}. Она может символизировать текущую ситуацию, эмоциональное состояние или совет для вас.\n"
     reading += "\n\n**Общее резюме:**\n" + summary
-    
+
     # Сохраняем расклад в контекст для AI
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
-    
+
     await message.reply(reading)
 
 @dp.message(Command("3card"))
@@ -108,11 +147,21 @@ async def three_card_reading(message: types.Message):
     reading = "Вот ваш расклад из трех карт:\n"
     positions = ["Прошлое", "Настоящее", "Будущее"]
     detailed_reading = {}
+
+    # Получаем информацию о лунной фазе
+    moon_info = MoonPhases.calculate_moon_phase()
+
     for i, card in enumerate(cards_drawn):
         orientation = random.choice(['upright', 'inverted'])
         meaning = tarot_cards[card][orientation]
+        moon_modifier = MoonPhases.get_tarot_modifier(moon_info['phase_key'], orientation)
+
         detailed_reading[positions[i]] = f"{card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}"
         reading += f"- **{positions[i]}**: {card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}\n"
+        reading += f"  🌙 {moon_modifier}\n\n"
+
+    reading += f"🌙 **Общее лунное влияние ({moon_info['name']}):**\n"
+    reading += f"{moon_info['influence']} - это влияет на весь расклад, подчеркивая {moon_info['energy']} энергии.\n"
 
     # Генерация общего резюме
     summary = ""
@@ -128,7 +177,7 @@ async def three_card_reading(message: types.Message):
         summary += "В будущем ожидается развитие эмоциональной зрелости и сострадания, что может помочь вам справиться с текущими проблемами.\n"
 
     reading += "\n\n**Общее резюме:**\n" + summary
-    
+
     # Сохраняем расклад в контекст для AI
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
@@ -141,11 +190,21 @@ async def five_card_reading(message: types.Message):
     reading = "Вот ваш расклад из пяти карт:\n"
     positions = ["Ситуация", "Челлендж", "Прошлое", "Будущее", "Результат"]
     detailed_reading = {}
+
+    # Получаем информацию о лунной фазе
+    moon_info = MoonPhases.calculate_moon_phase()
+
     for i, card in enumerate(cards_drawn):
         orientation = random.choice(['upright', 'inverted'])
         meaning = tarot_cards[card][orientation]
+        moon_modifier = MoonPhases.get_tarot_modifier(moon_info['phase_key'], orientation)
+
         detailed_reading[positions[i]] = f"{card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}"
         reading += f"- **{positions[i]}**: {card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}\n"
+        reading += f"  🌙 {moon_modifier}\n\n"
+
+    reading += f"🌙 **Лунное влияние на анализ ({moon_info['name']}):**\n"
+    reading += f"Текущая {moon_info['energy']} энергия Луны влияет на все аспекты вашей ситуации.\n"
 
     # Генерация общего резюме
     summary = ""
@@ -190,7 +249,7 @@ async def five_card_reading(message: types.Message):
         summary += "Не удалось определить результат.\n"
 
     reading += "\n\n**Общее резюме:**\n" + summary
-    
+
     # Сохраняем расклад в контекст для AI
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
@@ -202,16 +261,27 @@ async def celtic_cross_reading(message: types.Message):
     cards_drawn = random.sample(all_tarot_cards, 10)
     reading = "Вот ваш расклад Кельтского Креста:\n"
     positions = [
-        "Ситуация", "Челлендж", "Прошлое", "Будущее", 
-        "Высшее сознание", "Подсознание", "Совет", 
+        "Ситуация", "Челлендж", "Прошлое", "Будущее",
+        "Высшее сознание", "Подсознание", "Совет",
         "Внешние факторы", "Эмоции", "Результат"
     ]
     detailed_reading = {}
+
+    # Получаем информацию о лунной фазе
+    moon_info = MoonPhases.calculate_moon_phase()
+
     for i, card in enumerate(cards_drawn):
         orientation = random.choice(['upright', 'inverted'])
         meaning = tarot_cards[card][orientation]
+        moon_modifier = MoonPhases.get_tarot_modifier(moon_info['phase_key'], orientation)
+
         detailed_reading[positions[i]] = f"{card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}"
         reading += f"- **{positions[i]}**: {card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}\n"
+        if i < 6:  # Для первых 6 карт добавляем лунные модификаторы для краткости
+            reading += f"  🌙 {moon_modifier}\n\n"
+
+    reading += f"🌙 **Комплексное лунное влияние ({moon_info['name']}):**\n"
+    reading += f"Текущая {moon_info['energy']} энергия Луны проникает во все уровни вашего бытия - от сознательного до подсознательного.\n"
 
     # Генерация общего резюме
     summary = ""
@@ -296,7 +366,7 @@ async def celtic_cross_reading(message: types.Message):
         summary += "Не удалось определить результат.\n"
 
     reading += "\n\n**Общее резюме:**\n" + summary
-    
+
     # Сохраняем расклад в контекст для AI
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
@@ -313,10 +383,21 @@ async def custom_reading(message: types.Message):
             raise ValueError("Введите число карт от 1 до 15.")
         cards_drawn = random.sample(all_tarot_cards, num_cards)
         reading = "Вот ваш расклад Таро:\n"
+
+        # Получаем информацию о лунной фазе
+        moon_info = MoonPhases.calculate_moon_phase()
+
         for i, card in enumerate(cards_drawn):
             orientation = random.choice(['upright', 'inverted'])
             meaning = tarot_cards[card][orientation]
+            moon_modifier = MoonPhases.get_tarot_modifier(moon_info['phase_key'], orientation)
+
             reading += f"- **Карта {i+1}**: {card} ({'Прямое' if orientation == 'upright' else 'Перевернутое'}) — {meaning}\n"
+            if num_cards <= 5:  # Для раскладов до 5 карт добавляем детальные модификаторы
+                reading += f"  🌙 {moon_modifier}\n\n"
+
+        reading += f"🌙 **Лунное влияние на расклад ({moon_info['name']}):**\n"
+        reading += f"Энергия Луны в фазе {moon_info['russian_name']} влияет на весь ваш запрос.\n"
 
         # Генерация общего резюме
         summary = ""
@@ -331,7 +412,7 @@ async def custom_reading(message: types.Message):
                 summary += "Ситуация может привести к конфликтам или соревнованиям, но важно сохранять баланс и не допускать чрезмерного напряжения.\n"
 
         reading += "\n\n**Общее резюме:**\n" + summary
-        
+
         # Сохраняем расклад в контекст для AI
         if message.from_user:
             save_reading_to_context(message.from_user.id, reading)
