@@ -31,4 +31,4 @@ echo "Если бот зависает на 'Подключаюсь к Telegram 
 echo ""
 
 # Запускаем бота
-python main.py
+python final_bot.py
