@@ -8,3 +8,4 @@ requests
 flask
 mistralai
 python-dotenv
+PySocks>=1.7.1

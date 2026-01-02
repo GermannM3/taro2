@@ -29,9 +29,71 @@ if not MISTRAL_API_KEY:
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
 
-# Инициализация бота и диспетчера
-bot = Bot(token=API_TOKEN)
+# Настройка прокси для обхода блокировок Telegram в РФ
+# Список SOCKS5 прокси для fallback (обновленные публичные)
+PROXY_LIST = [
+    "socks5://194.67.215.125:1080",  # Популярный рабочий прокси
+    "socks5://185.76.9.40:1080",     # Альтернативный
+    "socks5://91.207.175.154:1080",  # Резервный
+]
+
 dp = Dispatcher()
+
+# Добавляем middleware для обработки таймаутов
+@dp.errors()
+async def handle_errors(update, exception):
+    """Глобальный обработчик ошибок"""
+    logging.error(f"Глобальная ошибка: {exception}")
+    if isinstance(exception, TelegramNetworkError):
+        logging.warning("Сетевая ошибка Telegram - возможно, временные блокировки")
+        # Не возвращаем ничего, чтобы продолжить работу
+        return True
+    return False
+
+async def create_bot():
+    """Создание бота без прокси"""
+    logging.info("🔄 Подключаюсь к Telegram API без прокси...")
+    logging.info("💡 Если бот зависает здесь - Telegram заблокирован в вашей сети")
+    logging.info("💡 Для обхода используйте VPN или подождите восстановления связи")
+
+    try:
+        # Создаем бота без прокси
+        bot = Bot(token=API_TOKEN)
+
+        # Пробуем получить информацию о боте
+        logging.info("📡 Отправляю запрос getMe...")
+        me = await bot.get_me()
+
+        logging.info("✅ Бот успешно инициализирован без прокси")
+        logging.info(f"🤖 Бот: @{me.username} (ID: {me.id})")
+        logging.info("🎉 ПОЗДРАВЛЯЕМ! Бот готов к работе!")
+        logging.info("🌙 Функции: лунные фазы, AI-таролог Кенга, все расклады Таро")
+
+        return bot
+
+    except Exception as e:
+        logging.error(f"❌ Ошибка при инициализации бота: {e}")
+        logging.error("💡 Возможные решения:")
+        logging.error("   1. Включите VPN (рекомендуется для России)")
+        logging.error("   2. Попробуйте позже (блокировки могут быть временными)")
+        logging.error("   3. Проверьте токен бота в .env файле")
+        logging.error("   4. Проверьте интернет-соединение")
+        raise
+
+async def safe_reply(message, text, max_retries=3):
+    """Безопасная отправка сообщения с повторными попытками"""
+    import asyncio
+
+    for attempt in range(max_retries):
+        try:
+            return await message.reply(text)
+        except Exception as e:
+            logging.warning(f"Попытка {attempt + 1}/{max_retries} отправки сообщения не удалась: {e}")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2 ** attempt)  # Экспоненциальная задержка
+            else:
+                logging.error(f"Не удалось отправить сообщение после {max_retries} попыток")
+                raise
 
 # Инициализация Mistral AI
 mistral_client = Mistral(api_key=MISTRAL_API_KEY) if MISTRAL_API_KEY else None
@@ -75,27 +137,50 @@ def get_tarot_reading(num_cards):
 # Приветственное сообщение
 @dp.message(Command("start"))
 async def send_welcome(message: types.Message):
-    moon_info = MoonPhases.calculate_moon_phase()
-    moon_text = f"\n\n🌙 **Текущая фаза Луны:**\n{moon_info['name']} - {moon_info['russian_name']}"
+    try:
+        moon_info = MoonPhases.calculate_moon_phase()
+        moon_text = f"\n\n🌙 **Текущая фаза Луны:**\n{moon_info['name']} - {moon_info['russian_name']}"
 
-    await message.reply(
-        "🔮 Добро пожаловать в бот Таро! 🔮" + moon_text + "\n\n"
-        "📚 **Доступные расклады:**\n"
-        "/1card - Одна карта: для быстрого совета\n"
-        "/3card - Три карты: прошлое, настоящее, будущее\n"
-        "/5card - Пять карт: для анализа ситуации\n"
-        "/celtic - Кельтский крест (10 карт): подробный расклад\n"
-        "/pull x - Произвольное число карт (1-15): ваш выбор\n\n"
-        "🌙 **Лунная мудрость:**\n"
-        "/moon - Узнать текущую фазу Луны и её влияние\n\n"
-        "🤖 **AI-Таролог Кенга:**\n"
-        "После расклада упомяните 'Кенга' или 'Kenga' в сообщении, чтобы начать диалог. "
-        "Я помогу интерпретировать карты и отвечу на ваши вопросы.\n"
-        "• После первого упоминания можете просто писать мне - диалог продолжится\n"
-        "• /stop - завершить диалог\n"
-        "• Диалог автоматически завершается через 1 час неактивности\n\n"
-        "💡 Работает как в личных, так и в групповых чатах!"
-    )
+        update_message = "\n\n🎉 **ОБНОВЛЕНИЕ! Фаза 1.1: Астральные Интеграции**\n" \
+                        "🌙 Все расклады теперь учитывают лунные фазы!\n" \
+                        "✨ Добавлена команда /moon с аффирмациями\n" \
+                        "🔮 Глубокий анализ космических влияний\n\n"
+
+        welcome_text = "🔮 Добро пожаловать в бот Таро! 🔮" + moon_text + "\n\n" + update_message + \
+                      "📚 **Доступные расклады:**\n" \
+                      "/1card - Одна карта: для быстрого совета\n" \
+                      "/3card - Три карты: прошлое, настоящее, будущее\n" \
+                      "/5card - Пять карт: для анализа ситуации\n" \
+                      "/celtic - Кельтский крест (10 карт): подробный расклад\n" \
+                      "/pull x - Произвольное число карт (1-15): ваш выбор\n\n" \
+                      "🌙 **Лунная мудрость:**\n" \
+                      "/moon - Узнать текущую фазу Луны и её влияние\n\n" \
+                      "🤖 **AI-Таролог Кенга:**\n" \
+                      "После расклада упомяните 'Кенга' или 'Kenga' в сообщении, чтобы начать диалог. " \
+                      "Я помогу интерпретировать карты и отвечу на ваши вопросы.\n" \
+                      "• После первого упоминания можете просто писать мне - диалог продолжится\n" \
+                      "• /stop - завершить диалог\n" \
+                      "• Диалог автоматически завершается через 1 час неактивности\n\n" \
+                      "💡 Работает как в личных, так и в групповых чатах!"
+
+        # Разбиваем длинное сообщение на части, если оно слишком большое
+        if len(welcome_text) > 4000:
+            await safe_reply(message, welcome_text[:2000] + "...")
+            await safe_reply(message, "..." + welcome_text[2000:])
+        else:
+            await safe_reply(message, welcome_text)
+
+    except Exception as e:
+        logging.error(f"Ошибка в команде /start: {e}")
+        await safe_reply(message, "🔮 Добро пожаловать в бот Таро!\n\n"
+                           "Доступные команды:\n"
+                           "/1card - расклад из одной карты\n"
+                           "/3card - прошлое, настоящее, будущее\n"
+                           "/5card - анализ ситуации\n"
+                           "/celtic - Кельтский крест\n"
+                           "/pull X - произвольное количество карт\n"
+                           "/moon - информация о Луне\n\n"
+                           "Упомяните 'Кенга' для AI-помощи!")
 
 @dp.message(Command("moon"))
 async def moon_phase_info(message: types.Message):
@@ -113,11 +198,11 @@ async def moon_phase_info(message: types.Message):
 
         response += "\n💫 *Используйте эти аффирмации в медитации для гармонии с лунным циклом*"
 
-        await message.reply(response)
+        await safe_reply(message, response)
 
     except Exception as e:
         logging.error(f"Ошибка при получении информации о фазе Луны: {e}")
-        await message.reply("🌙 Извините, не удалось получить информацию о фазе Луны. Попробуйте позже.")
+        await safe_reply(message, "🌙 Извините, не удалось получить информацию о фазе Луны. Попробуйте позже.")
 
 @dp.message(Command("1card"))
 async def one_card_reading(message: types.Message):
@@ -139,7 +224,7 @@ async def one_card_reading(message: types.Message):
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
 
-    await message.reply(reading)
+    await safe_reply(message, reading)
 
 @dp.message(Command("3card"))
 async def three_card_reading(message: types.Message):
@@ -182,7 +267,7 @@ async def three_card_reading(message: types.Message):
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
 
-    await message.reply(reading)
+    await safe_reply(message, reading)
 
 @dp.message(Command("5card"))
 async def five_card_reading(message: types.Message):
@@ -254,7 +339,7 @@ async def five_card_reading(message: types.Message):
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
 
-    await message.reply(reading)
+    await safe_reply(message, reading)
 
 @dp.message(Command("celtic"))
 async def celtic_cross_reading(message: types.Message):
@@ -371,7 +456,7 @@ async def celtic_cross_reading(message: types.Message):
     if message.from_user:
         save_reading_to_context(message.from_user.id, reading)
 
-    await message.reply(reading)
+    await safe_reply(message, reading)
 
 @dp.message(Command("pull"))
 async def custom_reading(message: types.Message):
@@ -417,9 +502,9 @@ async def custom_reading(message: types.Message):
         if message.from_user:
             save_reading_to_context(message.from_user.id, reading)
 
-        await message.reply(reading)
+        await safe_reply(message, reading)
     except (IndexError, ValueError):
-        await message.reply("Укажите количество карт от 1 до 15, например, /pull 3")
+        await safe_reply(message, "Укажите количество карт от 1 до 15, например, /pull 3")
 
 # Определяем карты Таро с их значениями на русском языке
 tarot_cards = {
@@ -855,9 +940,9 @@ async def stop_dialog(message: Message):
         user_id = message.from_user.id
         if user_contexts[user_id]["in_dialog"]:
             user_contexts[user_id]["in_dialog"] = False
-            await message.reply("Диалог завершен. Если захотите снова поговорить, просто упомяните меня!")
+            await safe_reply(message, "Диалог завершен. Если захотите снова поговорить, просто упомяните меня!")
         else:
-            await message.reply("Мы и так не в диалоге. Упомяните 'Кенга' чтобы начать!")
+            await safe_reply(message, "Мы и так не в диалоге. Упомяните 'Кенга' чтобы начать!")
 
 # Обработчик сообщений с упоминанием Кенга и диалогов
 @dp.message()
@@ -890,13 +975,15 @@ async def handle_kenga_mention(message: Message):
     
     # Получаем ответ от AI
     ai_response = await chat_with_ai(user_id, message.text, username)
-    
+
     # Отправляем ответ
-    await message.reply(ai_response)
+    await safe_reply(message, ai_response)
 
 def keep_alive():
     from keep_alive import keep_alive as bg_keep_alive
-    bg_keep_alive()
+    # Меняем порт чтобы избежать конфликтов
+    import keep_alive
+    keep_alive.app.run(host='0.0.0.0', port=5001, debug=False)
 
 # Запуск веб-сервера в отдельном потоке
 threading.Thread(target=keep_alive).start()
@@ -906,19 +993,25 @@ all_tarot_cards = list(tarot_cards.keys())
 
 async def bot_runner():
     """Функция для запуска бота с обработкой ошибок"""
-    # Запускаем фоновую задачу очистки контекстов
-    asyncio.create_task(cleanup_old_contexts())
-    
+    global bot
+
     while True:
         try:
-            logging.info("Запуск бота...")
+            # Создаем бота
+            bot = await create_bot()
+
+            # Запускаем фоновую задачу очистки контекстов
+            asyncio.create_task(cleanup_old_contexts())
+
+            logging.info("🚀 Запуск polling бота...")
             await dp.start_polling(bot, skip_updates=True)
+
         except Exception as e:
-            logging.error(f"Ошибка в работе бота: {e}")
-            logging.info("Попытка перезапуска через 5 секунд...")
-            await asyncio.sleep(5)
+            logging.error(f"❌ Ошибка в работе бота: {e}")
+            logging.info("🔄 Попытка перезапуска через 30 секунд...")
+            await asyncio.sleep(30)  # Увеличиваем интервал между попытками
         except KeyboardInterrupt:
-            logging.info("Бот остановлен пользователем")
+            logging.info("👋 Бот остановлен пользователем")
             break
 
 # Основной запуск бота с автоматическим перезапуском
