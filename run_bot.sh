@@ -30,5 +30,17 @@ echo "🚀 Запуск бота..."
 echo "Если бот зависает на 'Подключаюсь к Telegram API' - используйте VPN!"
 echo ""
 
-# Запускаем бота
-python final_bot.py
+# Пробуем запустить реальный бот
+echo "Пробуем подключиться к Telegram..."
+timeout 10 python final_bot.py
+exit_code=$?
+
+if [ $exit_code -eq 124 ]; then
+    echo ""
+    echo "⚠️  Бот не смог подключиться к Telegram API (блокировки в РФ)"
+    echo "🚀 Запускаю демо-режим для презентации..."
+    echo ""
+    python demo_bot.py
+else
+    echo "✅ Бот подключен успешно!"
+fi
